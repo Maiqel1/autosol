@@ -93,7 +93,7 @@ AUTH_SECRET=
 AUTH_DISABLED=true
 ```
 
-`HUMANIZER_PROVIDER` is `walter` or `manual`. `LOG_FORMAT` is `pretty` or `json`. `WEB_URL` can list several origins, comma-separated (all are allowed by CORS). `AUTH_DISABLED=true` skips the login locally and is refused when `NODE_ENV=production`; otherwise `APP_PASSWORD` (8+ chars) and `AUTH_SECRET` (32+ chars) are required. Hosts that set `PORT` override `API_PORT`. `S3_PATH_STYLE` is `true` for local SeaweedFS and `false` for Railway buckets. `ANTHROPIC_OCR_MODEL` (default `claude-haiku-5-5`) reads scanned PDFs; everything else uses `ANTHROPIC_MODEL`. Local video and HEIC support needs `ffmpeg` and `ffprobe` on the PATH.
+`HUMANIZER_PROVIDER` is `walter` or `manual`. `LOG_FORMAT` is `pretty` or `json`. `WEB_URL` can list several origins, comma-separated (all are allowed by CORS). `AUTH_DISABLED=true` skips the login locally and is refused when `NODE_ENV=production`; otherwise `APP_PASSWORD` (8+ chars) and `AUTH_SECRET` (32+ chars) are required. Hosts that set `PORT` override `API_PORT`. `S3_PATH_STYLE` is `true` for local SeaweedFS and Cloudflare R2. `ANTHROPIC_OCR_MODEL` (default `claude-haiku-5-5`) reads scanned PDFs; everything else uses `ANTHROPIC_MODEL`. Local video and HEIC support needs `ffmpeg` and `ffprobe` on the PATH.
 
 One root `.env` (copied from `.env.example`) feeds docker-compose, the API, the Prisma CLI and the web app.
 
@@ -429,35 +429,37 @@ One shared password, login page, deploy files (`Dockerfile`, `.dockerignore`, `a
 
 ## Deploy
 
-The web app goes on Vercel. The API and worker run together in one Docker container on Railway, next to Railway Postgres, Redis and a Railway Bucket. Vercel can't host the API: it caps request bodies at about 4.5 MB and can't run a background worker. Railway closes a request whose body takes longer than 5 minutes to upload, which is why job media goes straight to the bucket.
+Everything runs on free tiers:
 
-Both deploy most easily from a GitHub repo.
+| Piece | Host |
+|---|---|
+| Web app | Vercel, `https://autosol-gray.vercel.app` |
+| API + worker (one Docker container) and Redis | Render, from `render.yaml` |
+| Postgres | Neon |
+| Files | Cloudflare R2 |
 
-**API (Railway):**
-1. New project → add Postgres, Redis and a Bucket.
-2. Add a service from the repo. Railway builds the root `Dockerfile`, which runs `prisma migrate deploy` on start. Settings → Healthcheck Path `/health`; Networking → generate a domain.
-3. Variables (reference names follow your service names):
-   ```
-   DATABASE_URL=${{Postgres.DATABASE_URL}}
-   REDIS_URL=${{Redis.REDIS_URL}}?family=0
-   S3_ENDPOINT=${{Bucket.ENDPOINT}}
-   S3_BUCKET=${{Bucket.BUCKET}}
-   S3_ACCESS_KEY=${{Bucket.ACCESS_KEY_ID}}
-   S3_SECRET_KEY=${{Bucket.SECRET_ACCESS_KEY}}
-   S3_REGION=${{Bucket.REGION}}
-   S3_PATH_STYLE=false
-   WEB_URL=https://<vercel domain>
-   APP_PASSWORD=<8+ chars>
-   AUTH_SECRET=<32+ random chars>
-   LOG_FORMAT=json
-   ```
-   plus `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_OCR_MODEL` (optional), `WALTER_API_KEY`, `HUMANIZER_PROVIDER`. Leave `AUTH_DISABLED` unset. `?family=0` lets Redis connect over Railway's private network whether it hands out IPv4 or IPv6.
+Vercel can't host the API: it caps request bodies at about 4.5 MB and can't run a background worker. Job media goes straight from the phone to the bucket, so a slow upload never ties up the API.
 
-**Web (Vercel):**
-1. Import the repo with Root Directory `apps/web`. `vercel.json` installs and builds only the web app and the shared package.
-2. Set `NEXT_PUBLIC_API_URL=https://<railway domain>` and `ENABLE_EXPERIMENTAL_COREPACK=1` (so Vercel uses the pnpm version pinned in `package.json`).
-3. Redeploy whenever `NEXT_PUBLIC_API_URL` changes, since it is baked in at build time.
-4. If the Vercel domain changes, update `WEB_URL` on Railway and redeploy the API so login, CORS and bucket uploads accept it.
+Render's free web service has 0.1 CPU and 512 MB, and sleeps after 15 minutes without requests. The first request after that takes about a minute while it wakes. Any open page keeps it awake, since the header's humanizer badge asks the API for credits once a minute. Free Render Redis keeps nothing on restart, but every job's state also lives in Postgres.
+
+**Web (Vercel):** the project `autosol` builds from `main` with Root Directory `apps/web`. `vercel.json` installs and builds only the web app and the shared package. Its variables are `NEXT_PUBLIC_API_URL=https://autosol-api.onrender.com` and `ENABLE_EXPERIMENTAL_COREPACK=1` (so Vercel uses the pnpm version pinned in `package.json`). `NEXT_PUBLIC_API_URL` is baked in at build time, so redeploy after changing it.
+
+**Database (Neon):** create a project in AWS Frankfurt. Use the direct connection string (pooling off), since `prisma migrate deploy` runs on every start.
+
+**Files (Cloudflare R2):** create a bucket, then an R2 API token with Admin Read & Write, so the API can set the bucket's CORS rule on startup. `S3_ENDPOINT` is `https://<account id>.r2.cloudflarestorage.com`.
+
+**API (Render):** New → Blueprint → pick the repo. Render reads `render.yaml`, creates the API service and Redis in Frankfurt, generates `AUTH_SECRET`, and asks for:
+```
+DATABASE_URL=<Neon direct connection string>
+S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+S3_BUCKET=<bucket name>
+S3_ACCESS_KEY=<R2 access key id>
+S3_SECRET_KEY=<R2 secret access key>
+ANTHROPIC_API_KEY=
+WALTER_API_KEY=
+APP_PASSWORD=<8+ chars>
+```
+The service must be named `autosol-api` so its address matches `NEXT_PUBLIC_API_URL`. If the Vercel domain changes, update `WEB_URL` in `render.yaml` so login, CORS and bucket uploads accept it.
 
 ---
 

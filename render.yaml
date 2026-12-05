@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: autosol-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: autosol-redis
+          property: connectionString
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_PATH_STYLE
+        value: "true"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+      - key: ANTHROPIC_OCR_MODEL
+        value: claude-haiku-5-5
+      - key: WALTER_API_KEY
+        sync: false
+      - key: HUMANIZER_PROVIDER
+        value: walter
+      - key: WEB_URL
+        value: https://autosol-gray.vercel.app
+      - key: APP_PASSWORD
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: LOG_FORMAT
+        value: json
+
+  - type: keyvalue
+    name: autosol-redis
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
