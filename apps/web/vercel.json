@@ -1,0 +1,4 @@
+{
+  "installCommand": "pnpm install --frozen-lockfile --filter @study/web...",
+  "buildCommand": "pnpm --filter @study/web... build"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "study-tool",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @study/shared build && pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm --filter @study/shared build && pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @study/api exec prisma migrate dev",
+    "db:generate": "pnpm --filter @study/api exec prisma generate"
+  },
+  "packageManager": "pnpm@11.20.0"
+}

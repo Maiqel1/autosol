@@ -1,0 +1,98 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model KnowledgeBase {
+  id        String       @id @default(cuid())
+  name      String
+  documents KbDocument[]
+  jobs      Job[]
+  createdAt DateTime     @default(now())
+}
+
+model KbDocument {
+  id         String        @id @default(cuid())
+  kbId       String
+  kb         KnowledgeBase @relation(fields: [kbId], references: [id], onDelete: Cascade)
+  filename   String
+  mimeType   String
+  s3Key      String
+  text       String
+  tokenCount Int
+  status     String        @default("ready")
+  error      String?
+  createdAt  DateTime      @default(now())
+}
+
+enum JobStage {
+  UPLOADED
+  EXTRACTING
+  AWAITING_REVIEW
+  ANSWERING
+  HUMANIZING
+  REVIEWING
+  DONE
+  FAILED
+}
+
+model Job {
+  id          String        @id @default(cuid())
+  kbId        String
+  kb          KnowledgeBase @relation(fields: [kbId], references: [id])
+  stage       JobStage      @default(UPLOADED)
+  failedStage JobStage?
+  error       String?
+  media       MediaItem[]
+  questions   Question[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([createdAt])
+}
+
+model MediaItem {
+  id        String @id @default(cuid())
+  jobId     String
+  job       Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  order     Int
+  filename  String
+  kind      String
+  mimeType  String
+  sizeBytes Int
+  s3Key     String
+}
+
+model Question {
+  id        String  @id @default(cuid())
+  jobId     String
+  job       Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  order     Int
+  text      String
+  options   Json?
+  sourceRef String?
+  answer    Answer?
+}
+
+model Answer {
+  id             String   @id @default(cuid())
+  questionId     String   @unique
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  original       String
+  kbQuotes       Json
+  confidence     Float
+  notInKb        Boolean
+  humanized      String?
+  humanizeStatus String   @default("pending")
+  humanizeTaskId String?
+  humanizeChunks Json?
+  humanizeError  String?
+  final          String?
+  corrections    Json?
+}
